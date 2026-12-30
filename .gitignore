@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+*.pyc
+.env
+contract_reviews.db
+chroma_db/
+.DS_Store
