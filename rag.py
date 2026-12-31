@@ -58,6 +58,14 @@ def _keyword_boost(clause_text: str, question: str) -> int:
     return sum(1 for kw in _ALL_KEYWORDS if kw in q_low and kw in text_low)
 
 
+def is_ingested(review_id: str) -> bool:
+    """True if this contract's clauses are already embedded, so callers can
+    skip the (expensive) re-embedding step on every chat call."""
+    client = _get_chroma()
+    collection = client.get_or_create_collection(name=f"review_{review_id}")
+    return collection.count() > 0
+
+
 def retrieve(review_id: str, question: str, top_k: int = 5) -> list[dict]:
     client = _get_chroma()
     collection = client.get_or_create_collection(name=f"review_{review_id}")

@@ -151,10 +151,12 @@ def chat_with_contract(review_id: str, req: ChatRequest):
     if review is None:
         raise HTTPException(status_code=404, detail="No review found with that ID.")
 
-    # Re-ingest defensively: harmless if already indexed (upsert overwrites
-    # the same IDs), but guarantees this works even after a server restart
-    # wiped the in-memory state, or for a review from before chat existed.
-    rag.ingest_contract(review_id, review["clauses"])
+    # Only embed if not already done - re-embedding on every chat call is
+    # what was causing out-of-memory crashes on longer contracts. We still
+    # ingest lazily here (not just at upload) to cover a review from before
+    # chat existed, or one whose in-memory index got wiped by a restart.
+    if not rag.is_ingested(review_id):
+        rag.ingest_contract(review_id, review["clauses"])
 
     result = rag.answer_question(review_id, req.question)
     return result
