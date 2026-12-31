@@ -33,16 +33,22 @@ def _get_chroma():
 
 def ingest_contract(review_id: str, clauses: list[dict]) -> None:
     """Embeds every clause of one contract into its own collection.
-    Safe to call more than once - re-ingesting just overwrites the same IDs."""
+    Safe to call more than once - re-ingesting just overwrites the same IDs.
+    Embeds in small batches (not all clauses in one upsert call) to keep the
+    peak memory spike down on longer contracts, which is what was crashing
+    the review endpoint on Render's free-tier 512MB limit at 20+ pages."""
     if not clauses:
         return
     client = _get_chroma()
     collection = client.get_or_create_collection(name=f"review_{review_id}")
-    collection.upsert(
-        ids=[str(c["clause_no"]) for c in clauses],
-        documents=[c["text"] for c in clauses],
-        metadatas=[{"heading": c.get("heading") or "", "page": c.get("page") or 0} for c in clauses],
-    )
+    batch_size = 8
+    for i in range(0, len(clauses), batch_size):
+        batch = clauses[i:i + batch_size]
+        collection.upsert(
+            ids=[str(c["clause_no"]) for c in batch],
+            documents=[c["text"] for c in batch],
+            metadatas=[{"heading": c.get("heading") or "", "page": c.get("page") or 0} for c in batch],
+        )
 
 
 # Every keyword any policy cares about, used for the keyword half of hybrid retrieval.
