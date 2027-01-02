@@ -16,12 +16,16 @@ it's explicitly told to say "I don't know" rather than guess, which is the
 same anti-hallucination principle as the quote-verification check in
 review_engine.py.
 """
+import os
+
 import chromadb
+from chromadb.utils import embedding_functions
 
 from model_config import get_client, MODEL_ROLES
 from policies import POLICIES
 
 _chroma_client = None
+_embedding_fn = None
 
 
 def _get_chroma():
@@ -29,6 +33,21 @@ def _get_chroma():
     if _chroma_client is None:
         _chroma_client = chromadb.PersistentClient(path="chroma_db")
     return _chroma_client
+
+
+def _get_embedding_fn():
+    """Embeds clauses with OpenAI's text-embedding-3-small instead of
+    Chroma's bundled default model, per the "embed" role in model_config."""
+    global _embedding_fn
+    if _embedding_fn is None:
+        api_key = os.environ.get("OPENAI_API_KEY")
+        if not api_key:
+            raise RuntimeError("Missing env var OPENAI_API_KEY")
+        _embedding_fn = embedding_functions.OpenAIEmbeddingFunction(
+            api_key=api_key,
+            model_name=MODEL_ROLES["embed"],
+        )
+    return _embedding_fn
 
 
 def ingest_contract(review_id: str, clauses: list[dict]) -> None:
@@ -40,7 +59,9 @@ def ingest_contract(review_id: str, clauses: list[dict]) -> None:
     if not clauses:
         return
     client = _get_chroma()
-    collection = client.get_or_create_collection(name=f"review_{review_id}")
+    collection = client.get_or_create_collection(
+        name=f"review_{review_id}", embedding_function=_get_embedding_fn()
+    )
     batch_size = 8
     for i in range(0, len(clauses), batch_size):
         batch = clauses[i:i + batch_size]
@@ -68,13 +89,17 @@ def is_ingested(review_id: str) -> bool:
     """True if this contract's clauses are already embedded, so callers can
     skip the (expensive) re-embedding step on every chat call."""
     client = _get_chroma()
-    collection = client.get_or_create_collection(name=f"review_{review_id}")
+    collection = client.get_or_create_collection(
+        name=f"review_{review_id}", embedding_function=_get_embedding_fn()
+    )
     return collection.count() > 0
 
 
 def retrieve(review_id: str, question: str, top_k: int = 5) -> list[dict]:
     client = _get_chroma()
-    collection = client.get_or_create_collection(name=f"review_{review_id}")
+    collection = client.get_or_create_collection(
+        name=f"review_{review_id}", embedding_function=_get_embedding_fn()
+    )
     count = collection.count()
     if count == 0:
         return []
